@@ -116,8 +116,8 @@ class RecommenderAgent:
                 metric_score = self.processor_scores.get(processor, 50)
                 normalized = metric_score / 100
             elif metric == 'price':
-                # Lower price is better, so invert
-                normalized = 1 - (phone.get('price', max_price) / max_price)
+                # Higher price is better (premium phones ranked higher)
+                normalized = phone.get('price', 0) / max_price
             elif metric == 'rating':
                 normalized = phone.get('rating', 0) / 5.0
             else:

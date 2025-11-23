@@ -307,12 +307,20 @@ if st.session_state.recommendations:
                 st.markdown("**📝 Product Description:**")
                 # Truncate long descriptions
                 description = phone['description']
-                if len(description) > 300:
-                    with st.expander("Read full description"):
-                        st.write(description)
-                    st.write(description[:300] + "...")
+                
+                # Check if it's a rich description (contains markdown headers or images)
+                is_rich = "### " in description or "![" in description
+                
+                if is_rich:
+                    with st.expander("View Detailed Description", expanded=True):
+                        st.markdown(description)
                 else:
-                    st.write(description)
+                    if len(description) > 300:
+                        with st.expander("Read full description"):
+                            st.write(description)
+                        st.write(description[:300] + "...")
+                    else:
+                        st.write(description)
             
             # Show URL details
             if 'url' in phone and phone['url']:

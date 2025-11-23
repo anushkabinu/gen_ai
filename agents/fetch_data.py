@@ -94,7 +94,7 @@ class DataFetchAgent:
         
         try:
             logger.info(f"🌐 Not in cache. Scraping live data from Flipkart: '{enhanced_query}'...")
-            scraped_data = self.web_scraper.scrape_flipkart(enhanced_query, max_products=max_phones)
+            scraped_data = self.web_scraper.scrape_flipkart(enhanced_query, max_products=max_phones, max_budget=max_budget)
             
             # Convert list to DataFrame
             if scraped_data and len(scraped_data) > 0:
