@@ -93,13 +93,19 @@ class WebScraperAgent:
         time.sleep(2)
 
         # Multiple selectors for robustness
-        name_selectors = ["span.VU-ZEz", "span.B_NuCI", "div._4rR01T", "span[class*='product-title']"]
+        name_selectors = [
+            "div.KzDlHZ", "div.s1Q9rs", "a.s1Q9rs",  # New selectors
+            "h1", "span.VU-ZEz", "span.B_NuCI", "div._4rR01T", "span[class*='product-title']"
+        ]
         price_selectors = [
-            ".Nx9bqj.CxhGGd", ".Nx9bqj", ".CxhGGd",
+            "div.Nx9bqj._4b5DiR", "div.Nx9bqj", ".Nx9bqj.CxhGGd", ".Nx9bqj", ".CxhGGd",
             "div._30jeq3", "div._1_WHN1", "div._16Jk6d"
         ]
-        rating_selectors = [".ipqd2A", "div._3LWZlK", "div._2d4LTz", ".XQDdHH._6er70b"]
-        features_selector = ".xFVion ._7eSDEz"
+        rating_selectors = [
+            "div.XQDdHH", ".XQDdHH._6er70b",  # New selectors
+            ".ipqd2A", "div._3LWZlK", "div._2d4LTz"
+        ]
+        features_selector = "ul._1xgFaf, .xFVion ._7eSDEz"
         
         # Description selectors - try multiple locations
         description_selectors = [
@@ -117,9 +123,61 @@ class WebScraperAgent:
         ]
 
         name = self.get_first_text(driver, name_selectors)
+        if name == "N/A":
+            name = driver.title.split('|')[0].strip()
         price = self.get_first_text(driver, price_selectors)
         rating = self.get_first_text(driver, rating_selectors)
         features = self.get_all_texts(driver, features_selector)
+        
+        # Get product image URL using BeautifulSoup (more robust)
+        image_url = None
+        try:
+            soup = BeautifulSoup(driver.page_source, 'html.parser')
+            
+            # 1. Try user's specific classes
+            user_img = soup.find('img', class_=lambda x: x and ('DByuf4' in x or 'IZexXJ' in x or 'jLEJ7H' in x))
+            if user_img:
+                image_url = user_img.get('src') or user_img.get('data-src')
+                if image_url:
+                    logger.info(f"✅ Found image with user classes: {image_url[:50]}...")
+            
+            # 2. Try standard product page containers
+            if not image_url:
+                main_img_div = soup.find('div', class_=['_40a16C', 'CXW8mj', '_2r_T1I'])
+                if main_img_div:
+                    img = main_img_div.find('img')
+                    if img:
+                        image_url = img.get('src') or img.get('data-src')
+            
+            # 3. Fallback: Find any large image with Flipkart domain
+            if not image_url:
+                all_imgs = soup.find_all('img')
+                for img in all_imgs:
+                    src = img.get('src')
+                    data_src = img.get('data-src')
+                    url_to_check = src or data_src
+                    
+                    if url_to_check and ('rukminim' in url_to_check or 'flixcart' in url_to_check) and 'svg' not in url_to_check:
+                        # Filter out tiny icons/thumbnails based on URL patterns if possible, or just take the first valid one
+                        image_url = url_to_check
+                        break
+        except Exception as e:
+            logger.error(f"BeautifulSoup image extraction failed: {e}")
+
+        # Fallback to Selenium if BS4 failed
+        if not image_url:
+            # ... existing Selenium fallback logic or just leave it empty as BS4 covers most cases ...
+            pass
+        if not image_url:
+            try:
+                all_images = driver.find_elements(By.TAG_NAME, "img")
+                for img in all_images:
+                    src = img.get_attribute("src")
+                    if src and 'http' in src and ('rukminim' in src or 'product' in src.lower()):
+                        image_url = src
+                        break
+            except:
+                pass
         
         # Get description - try multiple methods
         description = self.get_first_text(driver, description_selectors)
@@ -134,13 +192,15 @@ class WebScraperAgent:
             except:
                 pass
         
-        # Last resort: try meta tags
-        if not description or description == "N/A" or len(description.strip()) < 20:
+        # Fallback: Generate description from features if still N/A
+        if (not description or description == "N/A") and features:
             try:
-                meta_desc = driver.find_element(By.XPATH, "//meta[@name='description']")
-                description = meta_desc.get_attribute("content") if meta_desc else "N/A"
+                # Create a readable description from features
+                feature_text = ". ".join(features[:5])
+                description = f"Features: {feature_text}. {name} is a feature-packed smartphone available on Flipkart."
             except:
-                description = "N/A"
+                description = f"{name} - Check full details on Flipkart."
+
 
         return {
             "name": name,
@@ -148,16 +208,18 @@ class WebScraperAgent:
             "rating": rating,
             "features": features,
             "description": description,
+            "image_url": image_url or "https://via.placeholder.com/300x400?text=No+Image",
             "url": link
         }
     
-    def scrape_flipkart(self, query: str, max_products: int = 20, headless: bool = True) -> List[Dict]:
+    def scrape_flipkart(self, query: str, max_products: int = 20, max_budget: int = None, headless: bool = True) -> List[Dict]:
         """
         Scrape phones from Flipkart search
         
         Args:
             query: Search query (e.g., "smartphone 2024")
             max_products: Max number of products to scrape
+            max_budget: Maximum price filter (e.g., 30000, 100000)
             headless: Run browser in headless mode
             
         Returns:
@@ -193,8 +255,16 @@ class WebScraperAgent:
                 # Generic search: "gaming" -> "gaming mobile phone"
                 search_query = f"{search_query} mobile phone"
         
+        # Build Flipkart URL
         search_url = f"https://www.flipkart.com/search?q={search_query.replace(' ', '+')}&otracker=search&marketplace=FLIPKART"
-        logger.info(f"🔍 Scraping Flipkart: '{query}' -> '{search_query}'")
+        
+        # Add price filter to URL if max_budget is specified
+        if max_budget and max_budget > 0:
+            # Flipkart price filter format
+            search_url += f"&p%5B%5D=facets.price_range.to%3D{max_budget}"
+            logger.info(f"🔍 Scraping Flipkart: '{query}' -> '{search_query}' (Budget: ≤ ₹{max_budget:,})")
+        else:
+            logger.info(f"🔍 Scraping Flipkart: '{query}' -> '{search_query}'")
         
         # Setup Chrome options
         chrome_options = Options()
@@ -206,10 +276,17 @@ class WebScraperAgent:
 
         driver = None
         try:
-            driver = webdriver.Chrome(
-                service=Service(ChromeDriverManager().install()),
-                options=chrome_options
-            )
+            # Try using webdriver_manager first as it's more reliable for version matching
+            logger.info("Initializing Chrome driver with webdriver_manager...")
+            service = Service(ChromeDriverManager().install())
+            driver = webdriver.Chrome(service=service, options=chrome_options)
+        except Exception as e:
+            logger.warning(f"webdriver_manager init failed: {e}. Trying standard init...")
+            try:
+                driver = webdriver.Chrome(options=chrome_options)
+            except Exception as e2:
+                logger.error(f"All driver init methods failed: {e2}")
+                return []
             
             driver.get(search_url)
             self.close_flipkart_popup(driver)
@@ -221,9 +298,11 @@ class WebScraperAgent:
             
             # Try multiple selectors for product links
             selectors = [
+                "//a[@class='CGtC98']",  # New standard class
+                "//a[contains(@class, 'CGtC98')]",  # Robust check
+                "//div[contains(@class, 'tUxRFH')]/a",  # Container link
                 "//a[contains(@href, '/p/')]",
-                "//a[@class='CGtC98']",  # Flipkart product link class
-                "//a[contains(@class, 'wjcEIp')]"  # Another common class
+                "//a[contains(@class, 'wjcEIp')]"
             ]
             
             all_links = []
@@ -337,7 +416,8 @@ class WebScraperAgent:
                         'category': self._categorize_phone(price),
                         'source': 'Flipkart',
                         'url': prod['url'],
-                        'description': prod.get('description', 'N/A')
+                        'description': prod.get('description', 'N/A'),
+                        'image_url': prod.get('image_url', 'https://via.placeholder.com/300x400?text=No+Image')
                     })
             except Exception as e:
                 logger.error(f"Error structuring product: {e}")

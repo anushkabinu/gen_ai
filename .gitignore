@@ -82,3 +82,9 @@ htmlcov/
 *.bak
 *_old.py
 app_old.py
+
+# Node Modules
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

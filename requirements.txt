@@ -1,18 +1,22 @@
-# Project Python dependencies
-streamlit
+# Backend Framework
+fastapi
+uvicorn
+pydantic
+python-multipart
+
+# Data Processing
 pandas
 numpy
 requests
 python-dotenv
-google-generativeai
 
-# Web scraping dependencies
+# AI & LLM
+google-generativeai
+sentence-transformers
+chromadb
+
+# Web Scraping
 beautifulsoup4
 selenium
 webdriver-manager
 lxml
-
-# Vector database for caching
-chromadb
-sentence-transformers
-sentence-transformers

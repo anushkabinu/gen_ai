@@ -38,10 +38,24 @@ class ChatAdvisorAgent:
         else:
             logger.warning("⚠️ Gemini API not available. Install: pip install google-generativeai")
     
+    def get_response(self, message: str, history: List[Dict[str, str]] = None) -> str:
+        """
+        Get response for a user message (API endpoint compatible)
+        
+        Args:
+            message: User's message
+            history: Conversation history (list of dicts with 'role' and 'content')
+            
+        Returns:
+            AI-generated response
+        """
+        # Call chat method without recommendations for general queries
+        return self.chat(message, recommendations=None)
+    
     def _build_context(self, recommendations: Optional[List[Dict]] = None) -> str:
         """Build detailed context from current recommendations"""
         if not recommendations or len(recommendations) == 0:
-            return "No phone recommendations available yet."
+            return "I'm here to help you find the perfect smartphone! Feel free to ask me about phone specifications, comparisons, or what to look for when buying a phone."
         
         context = "🎯 **CURRENT PHONE RECOMMENDATIONS:**\n\n"
         for i, phone in enumerate(recommendations, 1):
@@ -88,10 +102,9 @@ class ChatAdvisorAgent:
    - Budget seekers: Best value for money
 
 4. **Compare phones objectively** highlighting pros and cons
-5. **Answer detailed questions** about the recommended phones
+5. **Answer detailed questions** about smartphones and technology
 6. **Provide real-world usage insights** (e.g., "This phone can run PUBG at 120fps")
 
-Current phone options available:
 {context}
 
 IMPORTANT Guidelines:
@@ -141,7 +154,7 @@ IMPORTANT Guidelines:
                 for prev in self.conversation_history[-3:]:  # Use last 3 exchanges
                     history_context += f"User: {prev['user']}\nAssistant: {prev['assistant']}\n\n"
             
-            full_prompt = f"{system_prompt}{history_context}\nUser's Question: {user_message}\n\nProvide a detailed, helpful response with specific phone recommendations where relevant:"
+            full_prompt = f"{system_prompt}{history_context}\nUser's Question: {user_message}\n\nProvide a detailed, helpful response:"
             
             # Generate response with streaming config
             response = self.model.generate_content(
@@ -149,7 +162,7 @@ IMPORTANT Guidelines:
                 generation_config={
                     'temperature': 0.7,  # Balanced - not too creative, not too robotic
                     'top_p': 0.9,
-                    'max_output_tokens': 1024
+                    'max_output_tokens': 2048
                 }
             )
             
@@ -176,8 +189,23 @@ IMPORTANT Guidelines:
         """
         message_lower = user_message.lower()
         
+        # General smartphone advice (no recommendations needed)
+        if any(word in message_lower for word in ['hello', 'hi', 'hey']):
+            return "👋 Hello! I'm your AI smartphone advisor. I can help you find the perfect phone based on your needs. What are you looking for in a smartphone?"
+        
+        if any(word in message_lower for word in ['help', 'what can you do']):
+            return """I can help you with:
+📱 Finding the right smartphone for your budget
+🎮 Gaming phone recommendations
+📸 Best camera phones
+🔋 Long battery life options
+💰 Budget-friendly choices
+📊 Phone comparisons
+
+Just search for phones above and I'll help you choose the best one!"""
+        
         if not recommendations or len(recommendations) == 0:
-            return "Please set your preferences and get recommendations first, then I can help you choose the best phone for your needs!"
+            return "Please search for phones using the search bar above, then I can help you choose the best one for your needs! 📱"
         
         # Gaming queries
         if any(word in message_lower for word in ['gaming', 'game', 'pubg', 'cod', 'performance']):
@@ -217,110 +245,10 @@ IMPORTANT Guidelines:
         # Best phone query
         if any(word in message_lower for word in ['best', 'top', 'recommend', 'which']):
             top_phone = recommendations[0]
-            return f"Based on your preferences, I'd recommend the **{top_phone['full_name']}**! At ₹{top_phone['price']:,}, it offers {top_phone['ram']}GB RAM, {top_phone['camera_mp']}MP camera, and {top_phone['battery_mah']}mAh battery. It has a {top_phone['rating']}/5 rating and runs on {top_phone['processor']}."
+            return f"Based on your search, I'd recommend the **{top_phone['full_name']}**! At ₹{top_phone['price']:,}, it offers {top_phone['ram']}GB RAM, {top_phone['camera_mp']}MP camera, and {top_phone['battery_mah']}mAh battery. It has a {top_phone['rating']}/5 rating and runs on {top_phone['processor']}."
         
         # Default response
-        top_phone = recommendations[0]
-        return f"I've analyzed the options for you! The **{top_phone['full_name']}** is a great choice at ₹{top_phone['price']:,}. It has {top_phone['ram']}GB RAM, {top_phone['camera_mp']}MP camera, and {top_phone['battery_mah']}mAh battery. Feel free to ask me specific questions about gaming, camera quality, battery life, or comparisons!"
-    
-    def get_detailed_phone_info(self, phone: Dict) -> str:
-        """
-        Get detailed AI-generated information about a specific phone
-        
-        Args:
-            phone: Phone dictionary with specifications
-            
-        Returns:
-            Detailed phone information and recommendations
-        """
-        if not self.model:
-            return self._format_phone_details(phone)
-        
-        try:
-            prompt = f"""Provide a detailed, engaging review of this phone:
-
-Phone: {phone['full_name']}
-Price: ₹{phone['price']:,}
-Specs:
-- RAM: {phone['ram']}GB
-- Storage: {phone['storage']}GB
-- Camera: {phone['camera_mp']}MP
-- Battery: {phone['battery_mah']}mAh
-- Display: {phone['display_inches']}\"
-- Processor: {phone['processor']}
-- Rating: {phone['rating']}/5
-- Category: {phone.get('category', 'Flagship')}
-
-Please provide:
-1. Quick summary (1-2 lines)
-2. Best for (use cases)
-3. Standout features (2-3 bullet points)
-4. Potential drawbacks (if any)
-5. Overall value assessment
-
-Keep it concise but informative."""
-            
-            response = self.model.generate_content(prompt)
-            return response.text if response.text else self._format_phone_details(phone)
-        
-        except Exception as e:
-            logger.error(f"Error getting phone details: {e}")
-            return self._format_phone_details(phone)
-    
-    def _format_phone_details(self, phone: Dict) -> str:
-        """Format phone details as fallback"""
-        return f"""📱 **{phone['full_name']}**
-
-💰 **Price:** ₹{phone['price']:,}
-⭐ **Rating:** {phone['rating']}/5
-📂 **Category:** {phone.get('category', 'Flagship')}
-
-**Specifications:**
-- 🧠 RAM: {phone['ram']}GB
-- 💾 Storage: {phone['storage']}GB
-- 📸 Camera: {phone['camera_mp']}MP
-- 🔋 Battery: {phone['battery_mah']}mAh
-- 📱 Display: {phone['display_inches']}\"
-- 🔧 Processor: {phone['processor']}
-
-**Best For:** Check use cases based on specs above!"""
-        """
-        Get recommendation based on specific use case
-        
-        Args:
-            use_case: One of 'gaming', 'photography', 'battery', 'student', 'professional'
-            recommendations: List of recommended phones
-            
-        Returns:
-            Tailored recommendation message
-        """
-        if not recommendations or len(recommendations) == 0:
-            return "No recommendations available. Please set your preferences first."
-        
-        use_case = use_case.lower()
-        
-        if use_case == 'gaming':
-            best = max(recommendations, key=lambda x: (x['ram'], x.get('processor_score', 0)))
-            return f"🎮 **For Gaming**: {best['full_name']} with {best['ram']}GB RAM and {best['processor']} is perfect for intense gaming sessions!"
-        
-        elif use_case == 'photography':
-            best = max(recommendations, key=lambda x: x['camera_mp'])
-            return f"📸 **For Photography**: {best['full_name']} with {best['camera_mp']}MP camera will capture stunning photos!"
-        
-        elif use_case == 'battery':
-            best = max(recommendations, key=lambda x: x['battery_mah'])
-            return f"🔋 **For Battery Life**: {best['full_name']} with {best['battery_mah']}mAh battery will keep you powered all day!"
-        
-        elif use_case == 'student':
-            best = min(recommendations, key=lambda x: x['price'])
-            return f"🎓 **For Students**: {best['full_name']} at ₹{best['price']:,} offers the best value with {best['ram']}GB RAM!"
-        
-        elif use_case == 'professional':
-            best = max(recommendations, key=lambda x: (x['rating'], x['ram']))
-            return f"💼 **For Professionals**: {best['full_name']} with {best['rating']}/5 rating and {best['ram']}GB RAM is reliable and powerful!"
-        
-        else:
-            return f"Top recommendation: {recommendations[0]['full_name']} at ₹{recommendations[0]['price']:,}"
+        return "I'm here to help you find the perfect smartphone! You can ask me about gaming phones, camera quality, battery life, budget options, or comparisons. What would you like to know? 📱"
     
     def clear_history(self):
         """Clear conversation history"""
